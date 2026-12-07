@@ -166,6 +166,8 @@ class RefundSpikeBreakerService:
                 "expected_bps_by_variant": expected_bps,
                 "observed_by_variant": req.bucket_observations,
                 "alpha": req.alpha,
+                "bucket_unit": exp_snap.bucket_unit,
+                "window_seq": req.window_seq,
             }
         )
 
@@ -285,4 +287,6 @@ class RefundSpikeBreakerService:
             post_config_hash=post_hash,
             post_state_version=post_version,
             decision_reason=reason,
+            srm_conclusion=srm_report.conclusion,
+            bucket_unit=exp_snap.bucket_unit,
         )

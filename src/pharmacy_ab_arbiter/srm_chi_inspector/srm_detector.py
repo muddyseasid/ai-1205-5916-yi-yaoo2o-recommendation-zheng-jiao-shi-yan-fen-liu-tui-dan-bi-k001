@@ -126,21 +126,32 @@ class WelfordAccumulator:
 
 
 def evaluate_srm_chi_square(request: SrmInspectionRequest) -> SrmInspectionReport:
-    """Run Chi-square SRM goodness-of-fit test with explicit 0/0 empty-bucket protection."""
+    """Run Chi-square SRM goodness-of-fit test with explicit 0/0 empty-bucket protection.
+
+    The test statistic follows the layer bucketing unit: patient-unit layers compare
+    exposed-request counts against expected bps, while pharmacy-unit layers compare
+    distinct pharmacy (cluster) counts, so one large store doubling its orders cannot
+    single-handedly trigger an alert. When the effective unit count is below the
+    minimum, the system keeps observing until `max_observe_windows`, then forces a
+    low-power conclusion so ramp-up is not blocked indefinitely.
+    """
     variants = sorted(request.expected_bps_by_variant.keys())
     total_expected_bps = sum(max(0, request.expected_bps_by_variant[v]) for v in variants)
+    pharmacy_unit = request.bucket_unit == "pharmacy"
 
     bucket_details: list[BucketObservation] = []
     empty_buckets: list[str] = []
     total_exposed = 0
     total_orders = 0
     total_refunds = 0
+    total_clusters = 0
 
     for variant_id in variants:
         obs = request.observed_by_variant.get(variant_id, {})
         exposed = max(0, int(obs.get("exposed", 0)))
         orders = max(0, int(obs.get("orders", 0)))
         refunds = max(0, int(obs.get("refunds", 0)))
+        clusters = max(0, int(obs.get("clusters", 0)))
         expected_bps = max(0, int(request.expected_bps_by_variant[variant_id]))
         refund_rate, empty_order_flag = safe_ratio(float(refunds), float(orders))
         is_empty = exposed == 0 or (orders == 0 and empty_order_flag)
@@ -149,6 +160,7 @@ def evaluate_srm_chi_square(request: SrmInspectionRequest) -> SrmInspectionRepor
         total_exposed += exposed
         total_orders += orders
         total_refunds += refunds
+        total_clusters += clusters
         bucket_details.append(
             BucketObservation(
                 variant_id=variant_id,
@@ -158,14 +170,20 @@ def evaluate_srm_chi_square(request: SrmInspectionRequest) -> SrmInspectionRepor
                 refund_count=refunds,
                 refund_rate=round(refund_rate, 6),
                 is_empty_bucket=is_empty,
+                cluster_count=clusters,
             )
         )
 
     active_variants = [b for b in bucket_details if b.expected_bps > 0]
     df = max(0, len(active_variants) - 1)
 
-    if total_exposed == 0 or total_expected_bps <= 0 or len(active_variants) < 2:
-        status = "NO_TRAFFIC" if total_exposed == 0 else "INSUFFICIENT_BUCKETS"
+    def build_report(
+        status: str,
+        conclusion: str,
+        chi2_stat: float = 0.0,
+        p_value: float = 1.0,
+        is_alert: bool = False,
+    ) -> SrmInspectionReport:
         return SrmInspectionReport(
             experiment_id=request.experiment_id,
             window_id=request.window_id,
@@ -173,55 +191,58 @@ def evaluate_srm_chi_square(request: SrmInspectionRequest) -> SrmInspectionRepor
             total_orders=total_orders,
             total_refunds=total_refunds,
             degrees_of_freedom=df,
-            chi2_stat=0.0,
-            p_value=1.0,
+            chi2_stat=round(chi2_stat, 6),
+            p_value=round(p_value, 8),
             alpha=request.alpha,
-            is_srm_alert=False,
+            is_srm_alert=is_alert,
             srm_status=status,
             empty_buckets=tuple(empty_buckets),
             bucket_details=tuple(bucket_details),
+            bucket_unit=request.bucket_unit,
+            total_clusters=total_clusters,
+            window_seq=request.window_seq,
+            conclusion=conclusion,
         )
 
-    if total_exposed < request.min_sample_size:
-        return SrmInspectionReport(
-            experiment_id=request.experiment_id,
-            window_id=request.window_id,
-            total_exposed=total_exposed,
-            total_orders=total_orders,
-            total_refunds=total_refunds,
-            degrees_of_freedom=df,
-            chi2_stat=0.0,
-            p_value=1.0,
-            alpha=request.alpha,
-            is_srm_alert=False,
-            srm_status="BELOW_MIN_SAMPLE",
-            empty_buckets=tuple(empty_buckets),
-            bucket_details=tuple(bucket_details),
-        )
+    # Effective sample driving the test: pharmacy clusters or patient exposures.
+    effective_n = total_clusters if pharmacy_unit else total_exposed
+    min_required = request.min_cluster_count if pharmacy_unit else request.min_sample_size
+
+    if total_exposed == 0 and total_clusters == 0:
+        return build_report("NO_TRAFFIC", "KEEP_OBSERVING")
+    if total_expected_bps <= 0 or len(active_variants) < 2:
+        return build_report("INSUFFICIENT_BUCKETS", "KEEP_OBSERVING")
+
+    if effective_n < min_required:
+        if request.window_seq < request.max_observe_windows:
+            # Too few units to detect skew; keep observing instead of concluding.
+            status = "INSUFFICIENT_CLUSTERS" if pharmacy_unit else "BELOW_MIN_SAMPLE"
+            return build_report(status, "KEEP_OBSERVING")
+        # Observation budget exhausted: conclude now at reduced power to unblock ramp-up.
+        forced_conclusion = "FORCED_CONCLUSION_LOW_POWER"
+    else:
+        forced_conclusion = None
+
+    # Chi-square over the bucketing unit counts (clusters for pharmacy, exposed for patient).
+    observed_units = {
+        item.variant_id: (item.cluster_count if pharmacy_unit else item.exposed_count)
+        for item in active_variants
+    }
+    unit_total = sum(observed_units.values())
+    if unit_total <= 0:
+        status = "INSUFFICIENT_CLUSTERS" if pharmacy_unit else "BELOW_MIN_SAMPLE"
+        return build_report(status, "KEEP_OBSERVING")
 
     chi2_stat = 0.0
     for item in active_variants:
-        expected_count = total_exposed * (item.expected_bps / total_expected_bps)
+        expected_count = unit_total * (item.expected_bps / total_expected_bps)
         if expected_count <= 0.0:
             continue
-        diff = item.exposed_count - expected_count
+        diff = observed_units[item.variant_id] - expected_count
         chi2_stat += (diff * diff) / expected_count
 
     p_value = chi_square_p_value(chi2_stat, df)
     is_alert = p_value < request.alpha
     status = "SRM_ALERT" if is_alert else "HEALTHY"
-    return SrmInspectionReport(
-        experiment_id=request.experiment_id,
-        window_id=request.window_id,
-        total_exposed=total_exposed,
-        total_orders=total_orders,
-        total_refunds=total_refunds,
-        degrees_of_freedom=df,
-        chi2_stat=round(chi2_stat, 6),
-        p_value=round(p_value, 8),
-        alpha=request.alpha,
-        is_srm_alert=is_alert,
-        srm_status=status,
-        empty_buckets=tuple(empty_buckets),
-        bucket_details=tuple(bucket_details),
-    )
+    conclusion = forced_conclusion or "CONCLUSIVE"
+    return build_report(status, conclusion, chi2_stat=chi2_stat, p_value=p_value, is_alert=is_alert)

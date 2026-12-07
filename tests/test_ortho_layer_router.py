@@ -173,5 +173,88 @@ class TestOrthoLayerRouter(unittest.TestCase):
             self.assertEqual(len(v.layer_decisions), 2)
 
 
+class TestOrthoLayerRouterPharmacyBucket(unittest.TestCase):
+    """Router-level integration for pharmacy-unit bucketing and fingerprint invalidation."""
+
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db = RxWalDatabase(Path(self.tmp_dir.name) / "router_pharmacy_test.db")
+        self.state_svc = RxExpStateService(self.db)
+        self.state_svc.deploy_experiment(
+            {
+                "experiment_id": "exp_otc_rerank_night",
+                "layer_id": "L_OTC_RERANK",
+                "layer_salt": "salt_otc_rerank_2026_q4_c31",
+                "baseline_variant": "control_margin_dist",
+                "bucket_unit": "pharmacy",
+                "variants": [
+                    {"variant_id": "control_margin_dist", "weight": 0.5},
+                    {"variant_id": "treat_night_courier_boost", "weight": 0.5},
+                ],
+                "guardrail": {"trip_refund_delta": 0.030},
+            },
+            expected_version=0,
+        )
+        self.router = OrthoLayerRouterService(rules=[], state_service=self.state_svc)
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_same_store_natural_traffic_lands_in_one_group(self) -> None:
+        """Night rerank layer bucketed by pharmacy: same store patients share one variant."""
+        variants = set()
+        slots = set()
+        for idx in range(8):
+            verdict = self.router.route_request(
+                {
+                    "request_id": f"req-night-{idx}",
+                    "patient_token": f"pat_night_{idx:03d}",
+                    "pharmacy_id": "phm_sh_pudong_014",
+                    "is_night_order": True,
+                }
+            )
+            dec = next(d for d in verdict.layer_decisions if d.layer_id == "L_OTC_RERANK")
+            variants.add(dec.final_variant)
+            slots.add(dec.hashed_slot)
+            self.assertEqual(dec.bucket_unit, "pharmacy")
+        self.assertEqual(len(variants), 1)
+        self.assertEqual(len(slots), 1)
+
+    def test_bucket_unit_update_invalidates_old_fingerprint(self) -> None:
+        """Redeploying with a different bucket_unit mints a new config_hash; stale hash rejected."""
+        old_hash = self.router.active_global_config_hash
+        old_layer_hash = self.router.active_layer_hashes()["L_OTC_RERANK"]
+
+        self.state_svc.deploy_experiment(
+            {
+                "experiment_id": "exp_otc_rerank_night",
+                "layer_id": "L_OTC_RERANK",
+                "layer_salt": "salt_otc_rerank_2026_q4_c31",
+                "baseline_variant": "control_margin_dist",
+                "bucket_unit": "patient",
+                "variants": [
+                    {"variant_id": "control_margin_dist", "weight": 0.5},
+                    {"variant_id": "treat_night_courier_boost", "weight": 0.5},
+                ],
+                "guardrail": {"trip_refund_delta": 0.030},
+            },
+            expected_version=1,
+        )
+        self.assertNotEqual(self.router.active_global_config_hash, old_hash)
+        self.assertNotEqual(self.router.active_layer_hashes()["L_OTC_RERANK"], old_layer_hash)
+
+        verdict = self.router.route_request(
+            {"request_id": "req-after-switch", "patient_token": "pat_switch_01", "pharmacy_id": "phm_sh_pudong_014"}
+        )
+        dec = next(d for d in verdict.layer_decisions if d.layer_id == "L_OTC_RERANK")
+        self.assertEqual(dec.bucket_unit, "patient")
+
+        with self.assertRaises(RouterConfigError):
+            self.router.route_request(
+                {"request_id": "req-stale-fp", "patient_token": "pat_stale_fp"},
+                expected_global_config_hash=old_hash,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

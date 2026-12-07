@@ -10,6 +10,20 @@ class ExperimentStateError(ValueError):
     """Raised when experiment deployment or state transition payloads are invalid."""
 
 
+class DeployConflictError(ExperimentStateError):
+    """Raised when a deploy collides on layer salt or layer occupancy; old version retained."""
+
+    def __init__(
+        self,
+        message: str,
+        conflict_kind: str,
+        conflicting_experiment_id: str | None = None,
+    ) -> None:
+        self.conflict_kind = conflict_kind
+        self.conflicting_experiment_id = conflicting_experiment_id
+        super().__init__(message)
+
+
 @dataclass(frozen=True, slots=True)
 class ExperimentDeploySpec:
     """Validated experiment specification queued for WAL epoch deployment."""
@@ -20,6 +34,7 @@ class ExperimentDeploySpec:
     baseline_variant: str
     variants: tuple[dict[str, Any], ...]
     guardrail: dict[str, Any]
+    bucket_unit: str = "patient"
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "ExperimentDeploySpec":
@@ -31,6 +46,11 @@ class ExperimentDeploySpec:
             raise ExperimentStateError(
                 "experiment_id, layer_id, layer_salt, and baseline_variant must be non-empty"
             )
+        bucket_unit = str(raw.get("bucket_unit", "patient")).strip().lower() or "patient"
+        if bucket_unit not in ("patient", "pharmacy"):
+            raise ExperimentStateError(
+                f"bucket_unit must be 'patient' or 'pharmacy', got '{bucket_unit}'"
+            )
         variants = tuple(dict(item) for item in raw.get("variants", []))
         if not variants:
             raise ExperimentStateError(f"Experiment '{exp_id}' requires at least one variant")
@@ -41,6 +61,7 @@ class ExperimentDeploySpec:
             baseline_variant=baseline,
             variants=variants,
             guardrail=dict(raw.get("guardrail", {})),
+            bucket_unit=bucket_unit,
         )
 
 
@@ -58,6 +79,7 @@ class ExperimentEpochSnapshot:
     allocations: dict[str, Any]
     guardrail: dict[str, Any]
     updated_at: str
+    bucket_unit: str = "patient"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -80,6 +102,7 @@ class ConfigEpochBroadcast:
     event_kind: str
     reason: str
     updated_at: str
+    bucket_unit: str = "patient"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

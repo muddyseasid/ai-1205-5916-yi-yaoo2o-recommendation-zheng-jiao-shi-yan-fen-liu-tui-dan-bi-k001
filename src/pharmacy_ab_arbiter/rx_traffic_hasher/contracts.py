@@ -10,6 +10,11 @@ class TrafficHashError(ValueError):
     """Raised when traffic hashing inputs or layer slot boundaries are malformed."""
 
 
+BUCKET_UNIT_PATIENT = "patient"
+BUCKET_UNIT_PHARMACY = "pharmacy"
+VALID_BUCKET_UNITS = (BUCKET_UNIT_PATIENT, BUCKET_UNIT_PHARMACY)
+
+
 @dataclass(frozen=True, slots=True)
 class SlotRangeSpec:
     """Contiguous slot range [start_bps, end_bps) for a variant within a layer."""
@@ -35,13 +40,14 @@ class SlotRangeSpec:
 
 @dataclass(frozen=True, slots=True)
 class LayerBucketSpec:
-    """Layer hashing specification binding salt and slot partitions."""
+    """Layer hashing specification binding salt, bucket unit, and slot partitions."""
 
     experiment_id: str
     layer_id: str
     layer_salt: str
     total_bps: int
     slot_ranges: tuple[SlotRangeSpec, ...]
+    bucket_unit: str = BUCKET_UNIT_PATIENT
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +55,7 @@ class LayerBucketSpec:
             "layer_id": self.layer_id,
             "layer_salt": self.layer_salt,
             "total_bps": self.total_bps,
+            "bucket_unit": self.bucket_unit,
             "slot_ranges": [item.to_dict() for item in self.slot_ranges],
         }
 
@@ -89,6 +96,8 @@ class BucketMappingResult:
     bucket_slot: int
     variant_id: str
     digest_prefix: str
+    bucket_unit: str = BUCKET_UNIT_PATIENT
+    hash_key: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

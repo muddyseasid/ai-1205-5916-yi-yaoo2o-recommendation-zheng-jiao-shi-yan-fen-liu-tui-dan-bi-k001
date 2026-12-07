@@ -26,6 +26,7 @@
       "layer_id": "L_OTC_RERANK",
       "layer_salt": "salt_otc_rerank_2026_q4_c31",
       "baseline_variant": "control_margin_dist",
+      "bucket_unit": "pharmacy",
       "variants": [
         {"variant_id": "control_margin_dist", "weight": 0.50},
         {"variant_id": "treat_stockout_aware", "weight": 0.25},

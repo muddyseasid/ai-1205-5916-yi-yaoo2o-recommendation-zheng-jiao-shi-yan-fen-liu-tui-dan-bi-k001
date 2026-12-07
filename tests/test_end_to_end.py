@@ -193,6 +193,86 @@ class TestEndToEndArbiter(unittest.TestCase):
                 server.server_close()
                 thread.join(timeout=3)
 
+    def test_seeded_night_layer_pharmacy_unit_same_store_one_group(self) -> None:
+        """Seeded night-rerank layer buckets by pharmacy: one store's patients share a variant."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            runtime = build_arbiter_runtime(db_path=Path(tmp_dir) / "e2e_pharmacy.db", seed_if_empty=True)
+            snap = runtime.state_service.get_experiment("exp_otc_rerank_night")
+            assert snap is not None
+            self.assertEqual(snap.bucket_unit, "pharmacy")
+
+            variants = set()
+            for idx in range(6):
+                verdict = runtime.router_service.route_request(
+                    {
+                        "request_id": f"req-e2e-night-{idx}",
+                        "patient_token": f"pat_e2e_{idx:03d}",
+                        "pharmacy_id": "phm_sh_pudong_014",
+                        "is_night_order": True,
+                    }
+                )
+                dec = next(d for d in verdict.layer_decisions if d.layer_id == "L_OTC_RERANK")
+                variants.add(dec.final_variant)
+                self.assertEqual(dec.bucket_unit, "pharmacy")
+            self.assertEqual(len(variants), 1)
+
+    def test_breaker_pharmacy_unit_big_store_doubling_no_srm_alert(self) -> None:
+        """Breaker SRM follows bucket unit: one big store doubling orders stays HEALTHY."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            runtime = build_arbiter_runtime(db_path=Path(tmp_dir) / "e2e_breaker_unit.db", seed_if_empty=True)
+            decision = runtime.breaker_service.evaluate_window(
+                {
+                    "experiment_id": "exp_otc_rerank_night",
+                    "window_id": "win-e2e-store-double",
+                    "bucket_observations": {
+                        "control_margin_dist": {"exposed": 5000, "orders": 1200, "refunds": 22, "clusters": 25},
+                        "treat_stockout_aware": {"exposed": 2500, "orders": 600, "refunds": 11, "clusters": 12},
+                        "treat_night_courier_boost": {"exposed": 5000, "orders": 1800, "refunds": 33, "clusters": 13},
+                    },
+                    "historical_refund_rates": [0.018, 0.018, 0.019, 0.018],
+                }
+            )
+            self.assertEqual(decision.bucket_unit, "pharmacy")
+            self.assertFalse(decision.is_srm_alert)
+            self.assertEqual(decision.srm_status, "HEALTHY")
+            self.assertEqual(decision.srm_conclusion, "CONCLUSIVE")
+
+    def test_live_http_server_deploy_salt_conflict_returns_409(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            server = create_http_server(
+                host="127.0.0.1",
+                port=0,
+                db_path=Path(tmp_dir) / "http_salt_conflict.db",
+            )
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                deploy_req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/v1/rxab/experiment/deploy",
+                    data=json.dumps(
+                        {
+                            "experiment_id": "exp_http_salt_clone",
+                            "layer_id": "L_HTTP_FREE",
+                            "layer_salt": "salt_rx_recall_2026_q4_a9f",
+                            "baseline_variant": "control_x",
+                            "variants": [{"variant_id": "control_x", "weight": 1.0}],
+                            "expected_version": 0,
+                        }
+                    ).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(deploy_req, timeout=3)
+                self.assertEqual(ctx.exception.code, 409)
+                body = json.loads(ctx.exception.read().decode("utf-8"))
+                self.assertEqual(body["conflict_kind"], "SALT_COLLISION")
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

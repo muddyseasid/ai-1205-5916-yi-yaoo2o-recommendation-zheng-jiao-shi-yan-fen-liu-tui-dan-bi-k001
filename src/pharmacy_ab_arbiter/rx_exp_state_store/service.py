@@ -61,6 +61,7 @@ class RxExpStateService:
             event_kind=event_kind,
             reason=reason,
             updated_at=snapshot.updated_at,
+            bucket_unit=snapshot.bucket_unit,
         )
         for callback in list(self._listeners):
             callback(broadcast)
@@ -91,6 +92,7 @@ class RxExpStateService:
             expected_version=expected_version,
             operator=operator,
             reason=reason,
+            bucket_unit=parsed.bucket_unit,
         )
         return self._emit_broadcast(snapshot, event_kind="DEPLOY", reason=reason)
 
@@ -119,6 +121,7 @@ class RxExpStateService:
             expected_version=target_expected,
             operator=operator,
             reason=reason,
+            bucket_unit=current.bucket_unit,
         )
         return self._emit_broadcast(snapshot, event_kind="CIRCUIT_TRIP", reason=reason)
 
@@ -153,6 +156,7 @@ class RxExpStateService:
             expected_version=expected_version,
             operator=operator,
             reason=reason,
+            bucket_unit=str(target_epoch.get("bucket_unit", current.bucket_unit)),
         )
         return self._emit_broadcast(snapshot, event_kind="ROLLBACK", reason=reason)
 

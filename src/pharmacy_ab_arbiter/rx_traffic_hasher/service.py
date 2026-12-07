@@ -30,6 +30,7 @@ class RxTrafficHasherService:
         layer_salt: str,
         slices: Sequence[dict[str, Any]],
         total_bps: int = 10_000,
+        bucket_unit: str = "patient",
     ) -> LayerBucketSpec:
         """Construct and validate a LayerBucketSpec from serialized slice definitions."""
         ranges = tuple(
@@ -46,6 +47,7 @@ class RxTrafficHasherService:
             layer_salt=layer_salt,
             total_bps=total_bps,
             slot_ranges=ranges,
+            bucket_unit=str(bucket_unit).strip().lower() or "patient",
         )
         validate_layer_spec(spec)
         return spec

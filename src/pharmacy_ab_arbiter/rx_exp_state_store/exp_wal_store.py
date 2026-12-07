@@ -13,7 +13,11 @@ from ..core import (
     canonical_config_hash,
     utc_now_iso,
 )
-from .contracts import ExperimentEpochSnapshot, ExperimentStateError
+from .contracts import (
+    DeployConflictError,
+    ExperimentEpochSnapshot,
+    ExperimentStateError,
+)
 
 
 def compute_epoch_config_hash(
@@ -23,8 +27,13 @@ def compute_epoch_config_hash(
     state: str,
     allocations: dict[str, Any],
     guardrail: dict[str, Any],
+    bucket_unit: str = "patient",
 ) -> str:
-    """Derive deterministic SHA-256 config_hash over experiment routing and guardrail state."""
+    """Derive deterministic SHA-256 config_hash over experiment routing and guardrail state.
+
+    bucket_unit participates in the fingerprint so that any bucketing-rule change
+    (patient <-> pharmacy) invalidates previously issued config hashes.
+    """
     return canonical_config_hash(
         {
             "experiment_id": experiment_id,
@@ -33,6 +42,7 @@ def compute_epoch_config_hash(
             "state": state,
             "allocations": allocations,
             "guardrail": guardrail,
+            "bucket_unit": bucket_unit,
         }
     )
 
@@ -49,6 +59,7 @@ def _row_to_snapshot(row: sqlite3.Row) -> ExperimentEpochSnapshot:
         allocations=json.loads(str(row["allocations_json"])),
         guardrail=json.loads(str(row["guardrail_json"])),
         updated_at=str(row["updated_at"]),
+        bucket_unit=str(row["bucket_unit"]) if "bucket_unit" in row.keys() else "patient",
     )
 
 
@@ -78,7 +89,8 @@ class ExpWalStore:
             rows = conn.execute(
                 """
                 SELECT experiment_id, version_num, layer_id, state, config_hash,
-                       allocations_json, guardrail_json, operator, reason, created_at
+                       allocations_json, guardrail_json, operator, reason, created_at,
+                       bucket_unit
                 FROM rx_experiment_epochs
                 WHERE experiment_id = ?
                 ORDER BY version_num DESC;
@@ -97,6 +109,7 @@ class ExpWalStore:
                 "operator": str(row["operator"]),
                 "reason": str(row["reason"]),
                 "created_at": str(row["created_at"]),
+                "bucket_unit": str(row["bucket_unit"]) if "bucket_unit" in row.keys() else "patient",
             }
             for row in rows
         ]
@@ -115,6 +128,43 @@ class ExpWalStore:
         ]
         return canonical_config_hash({"epochs": material})
 
+    @staticmethod
+    def _assert_no_deploy_conflict(
+        conn: sqlite3.Connection,
+        experiment_id: str,
+        layer_id: str,
+        layer_salt: str,
+    ) -> None:
+        """Reject salt collisions across layers and foreign experiments occupying a layer.
+
+        Runs inside the BEGIN IMMEDIATE transaction so concurrent deploys serialize:
+        the loser observes the winner's committed row and is rejected, leaving the
+        previously committed version untouched.
+        """
+        rows = conn.execute(
+            "SELECT experiment_id, layer_id, layer_salt FROM rx_experiment_head "
+            "WHERE experiment_id != ?;",
+            (experiment_id,),
+        ).fetchall()
+        for row in rows:
+            other_exp = str(row["experiment_id"])
+            other_layer = str(row["layer_id"])
+            other_salt = str(row["layer_salt"])
+            if other_layer == layer_id:
+                raise DeployConflictError(
+                    f"Layer '{layer_id}' is already occupied by experiment "
+                    f"'{other_exp}'; deploy of '{experiment_id}' rejected and old version retained",
+                    conflict_kind="LAYER_OCCUPIED",
+                    conflicting_experiment_id=other_exp,
+                )
+            if other_salt == layer_salt:
+                raise DeployConflictError(
+                    f"layer_salt '{layer_salt}' collides with experiment "
+                    f"'{other_exp}' on layer '{other_layer}'; orthogonal layers must use distinct salts",
+                    conflict_kind="SALT_COLLISION",
+                    conflicting_experiment_id=other_exp,
+                )
+
     def upsert_with_optimistic_lock(
         self,
         experiment_id: str,
@@ -127,6 +177,7 @@ class ExpWalStore:
         expected_version: int,
         operator: str,
         reason: str,
+        bucket_unit: str = "patient",
     ) -> ExperimentEpochSnapshot:
         """Atomically create or advance an experiment epoch inside BEGIN IMMEDIATE."""
         if expected_version < 0:
@@ -141,10 +192,12 @@ class ExpWalStore:
             state=new_state,
             allocations=alloc_dict,
             guardrail=guardrail,
+            bucket_unit=bucket_unit,
         )
         now = utc_now_iso()
 
         with self.db.begin_immediate() as conn:
+            self._assert_no_deploy_conflict(conn, experiment_id, layer_id, layer_salt)
             existing = conn.execute(
                 "SELECT current_version FROM rx_experiment_head WHERE experiment_id = ?;",
                 (experiment_id,),
@@ -159,8 +212,8 @@ class ExpWalStore:
                     INSERT INTO rx_experiment_head (
                         experiment_id, layer_id, layer_salt, baseline_variant,
                         current_version, state, config_hash, allocations_json,
-                        guardrail_json, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        guardrail_json, updated_at, bucket_unit
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """,
                     (
                         experiment_id,
@@ -173,6 +226,7 @@ class ExpWalStore:
                         alloc_json,
                         guard_json,
                         now,
+                        bucket_unit,
                     ),
                 )
             else:
@@ -191,7 +245,8 @@ class ExpWalStore:
                         config_hash = ?,
                         allocations_json = ?,
                         guardrail_json = ?,
-                        updated_at = ?
+                        updated_at = ?,
+                        bucket_unit = ?
                     WHERE experiment_id = ? AND current_version = ?;
                     """,
                     (
@@ -204,6 +259,7 @@ class ExpWalStore:
                         alloc_json,
                         guard_json,
                         now,
+                        bucket_unit,
                         experiment_id,
                         expected_version,
                     ),
@@ -215,8 +271,9 @@ class ExpWalStore:
                 """
                 INSERT INTO rx_experiment_epochs (
                     experiment_id, version_num, layer_id, state, config_hash,
-                    allocations_json, guardrail_json, operator, reason, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    allocations_json, guardrail_json, operator, reason, created_at,
+                    bucket_unit
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 (
                     experiment_id,
@@ -229,6 +286,7 @@ class ExpWalStore:
                     operator,
                     reason,
                     now,
+                    bucket_unit,
                 ),
             )
 

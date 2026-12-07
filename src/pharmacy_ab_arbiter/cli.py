@@ -15,7 +15,7 @@ from .core import OptimisticLockConflictError, RxWalDatabase, default_db_path, l
 from .ortho_layer_router import OrthoLayerRouterService
 from .refund_spike_breaker import BreakerPolicyConfig, RefundSpikeBreakerService
 from .rx_ab_audit_trail import RxAbAuditTrailService
-from .rx_exp_state_store import RxExpStateService
+from .rx_exp_state_store import DeployConflictError, RxExpStateService
 from .rx_traffic_hasher import RxTrafficHasherService
 from .srm_chi_inspector import SrmChiInspectorService
 
@@ -57,9 +57,12 @@ def build_arbiter_runtime(
     db = RxWalDatabase(db_path or default_db_path())
     budget_svc = BucketBudgetService(total_bps=int(defaults.get("total_basis_points", 10_000)))
     hasher_svc = RxTrafficHasherService()
+    srm_cluster_defaults = defaults.get("srm_cluster_defaults", {})
     srm_svc = SrmChiInspectorService(
         default_alpha=float(defaults.get("default_srm_alpha", 0.001)),
         min_sample_size=int(defaults.get("min_srm_sample_size", 30)),
+        min_cluster_count=int(srm_cluster_defaults.get("min_cluster_count", 8)),
+        max_observe_windows=int(srm_cluster_defaults.get("max_observe_windows", 3)),
     )
     state_svc = RxExpStateService(db=db, budget_service=budget_svc)
     router_svc = OrthoLayerRouterService(
@@ -228,6 +231,50 @@ def run_degraded_workflow() -> dict[str, Any]:
         except OptimisticLockConflictError:
             optimistic_conflict_caught = True
 
+        # 8. Deploy conflict rejection: salt collision across layers + occupied layer
+        salt_conflict_caught = False
+        try:
+            runtime.state_service.deploy_experiment(
+                {
+                    "experiment_id": "exp_degraded_salt_clone",
+                    "layer_id": "L_DEGRADED_OTHER",
+                    "layer_salt": "salt_rx_recall_2026_q4_a9f",
+                    "baseline_variant": "control_x",
+                    "variants": [{"variant_id": "control_x", "weight": 1.0}],
+                },
+                expected_version=0,
+                operator="degraded_probe",
+                reason="salt_collision_probe",
+            )
+        except DeployConflictError as exc:
+            salt_conflict_caught = exc.conflict_kind == "SALT_COLLISION"
+
+        layer_conflict_caught = False
+        try:
+            runtime.state_service.deploy_experiment(
+                {
+                    "experiment_id": "exp_degraded_layer_squatter",
+                    "layer_id": "L_RX_RECALL",
+                    "layer_salt": "salt_degraded_unique_9zq",
+                    "baseline_variant": "control_y",
+                    "variants": [{"variant_id": "control_y", "weight": 1.0}],
+                },
+                expected_version=0,
+                operator="degraded_probe",
+                reason="layer_occupied_probe",
+            )
+        except DeployConflictError as exc:
+            layer_conflict_caught = exc.conflict_kind == "LAYER_OCCUPIED"
+
+        recall_head = runtime.state_service.get_experiment("exp_rx_recall_v3")
+        old_version_retained = (
+            recall_head is not None
+            and recall_head.version_num == 1
+            and recall_head.state == "ACTIVE"
+            and runtime.state_service.get_experiment("exp_degraded_salt_clone") is None
+            and runtime.state_service.get_experiment("exp_degraded_layer_squatter") is None
+        )
+
         return {
             "mode": "degraded",
             "empty_bucket_srm_status": empty_srm.srm_status,
@@ -238,6 +285,9 @@ def run_degraded_workflow() -> dict[str, Any]:
             "batch_parity_ok": parity["parity_ok"],
             "rule_permutation_invariant": forward_verdict.to_dict() == reversed_verdict.to_dict(),
             "optimistic_lock_conflict_caught": optimistic_conflict_caught,
+            "salt_conflict_rejected": salt_conflict_caught,
+            "layer_occupied_rejected": layer_conflict_caught,
+            "old_version_retained_after_conflicts": old_version_retained,
         }
 
 

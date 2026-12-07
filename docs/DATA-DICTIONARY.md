@@ -10,14 +10,15 @@
 | :--- | :--- | :--- | :--- |
 | `experiment_id` | `TEXT` | `PRIMARY KEY` | 实验唯一标识（如 `exp_rx_recall_v3`） |
 | `layer_id` | `TEXT` | `NOT NULL` | 正交实验层标识（如 `L_RX_RECALL`） |
-| `layer_salt` | `TEXT` | `NOT NULL` | SHA-256 分桶盐值 |
+| `layer_salt` | `TEXT` | `NOT NULL` | SHA-256 分桶盐值（跨层唯一，发版事务内强制校验） |
 | `baseline_variant` | `TEXT` | `NOT NULL` | 熔断回切目标基线对照组标识 |
 | `current_version` | `INTEGER` | `NOT NULL` | 乐观锁当前单调递增版本号 |
 | `state` | `TEXT` | `NOT NULL` | `ACTIVE` / `TRIPPED` / `ROLLED_BACK` |
-| `config_hash` | `TEXT` | `NOT NULL` | 当前层配置规范化 SHA-256 摘要 |
+| `config_hash` | `TEXT` | `NOT NULL` | 当前层配置规范化 SHA-256 摘要（含 `bucket_unit`） |
 | `allocations_json` | `TEXT` | `NOT NULL` | 10,000 基点槽位连续区间 JSON |
 | `guardrail_json` | `TEXT` | `NOT NULL` | 退单飙升护栏阈值 JSON |
 | `updated_at` | `TEXT` | `NOT NULL` | UTC ISO-8601 更新时间戳 |
+| `bucket_unit` | `TEXT` | `NOT NULL DEFAULT 'patient'` | 分桶单位：`patient`（按患者）/ `pharmacy`（按药店，同店流量落同组） |
 
 ### 1.2 `rx_experiment_epochs`（实验不可变版本历史表）
 
@@ -34,6 +35,7 @@
 | `operator` | `TEXT` | `NOT NULL` | 变更发起方 |
 | `reason` | `TEXT` | `NOT NULL` | 变更原因 |
 | `created_at` | `TEXT` | `NOT NULL` | UTC ISO-8601 创建时间 |
+| `bucket_unit` | `TEXT` | `NOT NULL DEFAULT 'patient'` | 该版本分桶单位快照（`patient` / `pharmacy`） |
 
 ### 1.3 `rx_breaker_state`（退单熔断状态表）
 

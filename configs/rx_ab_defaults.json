@@ -4,6 +4,10 @@
   "hash_algorithm": "sha256",
   "default_srm_alpha": 0.001,
   "min_srm_sample_size": 30,
+  "srm_cluster_defaults": {
+    "min_cluster_count": 8,
+    "max_observe_windows": 3
+  },
   "guardrail_defaults": {
     "baseline_refund_rate": 0.022,
     "warning_refund_delta": 0.015,

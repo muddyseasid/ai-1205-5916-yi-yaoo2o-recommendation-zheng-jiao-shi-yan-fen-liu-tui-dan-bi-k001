@@ -3,6 +3,7 @@
 from .contracts import (
     ConfigEpochBroadcast,
     ConfigListener,
+    DeployConflictError,
     ExperimentDeploySpec,
     ExperimentEpochSnapshot,
     ExperimentStateError,
@@ -12,6 +13,7 @@ from .service import RxExpStateService
 __all__ = [
     "ConfigEpochBroadcast",
     "ConfigListener",
+    "DeployConflictError",
     "ExperimentDeploySpec",
     "ExperimentEpochSnapshot",
     "ExperimentStateError",

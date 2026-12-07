@@ -7,6 +7,8 @@ import unicodedata
 from typing import Sequence
 
 from .contracts import (
+    BUCKET_UNIT_PHARMACY,
+    VALID_BUCKET_UNITS,
     BucketMappingResult,
     LayerBucketSpec,
     SlotRangeSpec,
@@ -24,9 +26,14 @@ def normalize_hash_key(raw_key: str) -> str:
 
 
 def validate_layer_spec(layer: LayerBucketSpec) -> None:
-    """Ensure layer salt is non-empty and slot ranges partition [0, total_bps) cleanly."""
+    """Ensure layer salt is non-empty, bucket unit is known, and slots partition [0, total_bps)."""
     if not layer.layer_id.strip() or not layer.layer_salt.strip():
         raise TrafficHashError("layer_id and layer_salt must be non-empty")
+    if layer.bucket_unit not in VALID_BUCKET_UNITS:
+        raise TrafficHashError(
+            f"Layer '{layer.layer_id}' bucket_unit must be one of {VALID_BUCKET_UNITS}, "
+            f"got '{layer.bucket_unit}'"
+        )
     if layer.total_bps <= 0:
         raise TrafficHashError(f"total_bps must be positive, got {layer.total_bps}")
     if not layer.slot_ranges:
@@ -72,6 +79,13 @@ def lookup_variant_for_slot(slot: int, ranges: Sequence[SlotRangeSpec]) -> str:
     raise TrafficHashError(f"No variant covers bucket slot {slot}")
 
 
+def resolve_hash_key(request: TrafficHashRequest, bucket_unit: str) -> str:
+    """Pick the bucketing hash key: patient token or pharmacy id per layer bucket_unit."""
+    if bucket_unit == BUCKET_UNIT_PHARMACY:
+        return normalize_hash_key(request.pharmacy_id)
+    return normalize_hash_key(request.patient_token)
+
+
 def map_single_request(
     request: TrafficHashRequest,
     layer: LayerBucketSpec,
@@ -79,8 +93,9 @@ def map_single_request(
     """Statelessly map a single request to its orthogonal layer bucket."""
     validate_layer_spec(layer)
     norm_token = normalize_hash_key(request.patient_token)
+    hash_key = resolve_hash_key(request, layer.bucket_unit)
     slot, prefix = compute_salted_bucket_slot(
-        patient_token=norm_token,
+        patient_token=hash_key,
         layer_id=layer.layer_id,
         layer_salt=layer.layer_salt,
         total_bps=layer.total_bps,
@@ -94,6 +109,8 @@ def map_single_request(
         bucket_slot=slot,
         variant_id=variant_id,
         digest_prefix=prefix,
+        bucket_unit=layer.bucket_unit,
+        hash_key=hash_key,
     )
 
 

@@ -19,19 +19,29 @@ from .srm_detector import (
 class SrmChiInspectorService:
     """Coordinates Chi-square SRM verification and numerically stable refund metric tracking."""
 
-    def __init__(self, default_alpha: float = 0.001, min_sample_size: int = 30) -> None:
+    def __init__(
+        self,
+        default_alpha: float = 0.001,
+        min_sample_size: int = 30,
+        min_cluster_count: int = 8,
+        max_observe_windows: int = 3,
+    ) -> None:
         self.default_alpha = default_alpha
         self.min_sample_size = min_sample_size
+        self.min_cluster_count = min_cluster_count
+        self.max_observe_windows = max_observe_windows
 
     def inspect_window(
         self,
         request: SrmInspectionRequest | dict[str, Any],
     ) -> SrmInspectionReport:
-        """Inspect bucket exposure proportions and compute 0/0-safe per-variant refund rates."""
+        """Inspect bucket proportions at the layer's bucketing unit with 0/0-safe refund rates."""
         if isinstance(request, dict):
             payload = dict(request)
             payload.setdefault("alpha", self.default_alpha)
             payload.setdefault("min_sample_size", self.min_sample_size)
+            payload.setdefault("min_cluster_count", self.min_cluster_count)
+            payload.setdefault("max_observe_windows", self.max_observe_windows)
             req_obj = SrmInspectionRequest.from_dict(payload)
         else:
             req_obj = request

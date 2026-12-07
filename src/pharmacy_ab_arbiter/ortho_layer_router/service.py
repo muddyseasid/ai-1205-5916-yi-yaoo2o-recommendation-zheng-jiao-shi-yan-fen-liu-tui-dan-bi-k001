@@ -28,6 +28,7 @@ class _ActiveLayerSlot:
     state: str
     config_hash: str
     layer_spec: LayerBucketSpec
+    bucket_unit: str = "patient"
 
 
 class OrthoLayerRouterService:
@@ -70,6 +71,7 @@ class OrthoLayerRouterService:
         state: str,
         config_hash: str,
         allocations: dict[str, Any],
+        bucket_unit: str = "patient",
     ) -> None:
         allocation_obj = BucketBudgetAllocation.from_dict(allocations)
         layer_spec = self.hasher.build_layer_spec(
@@ -78,6 +80,7 @@ class OrthoLayerRouterService:
             layer_salt=layer_salt,
             slices=[item.to_dict() for item in allocation_obj.slices],
             total_bps=allocation_obj.total_bps,
+            bucket_unit=bucket_unit,
         )
         self._layers[layer_id] = _ActiveLayerSlot(
             experiment_id=experiment_id,
@@ -88,6 +91,7 @@ class OrthoLayerRouterService:
             state=state,
             config_hash=config_hash,
             layer_spec=layer_spec,
+            bucket_unit=bucket_unit,
         )
 
     def sync_from_state_service(self, state_service: RxExpStateService) -> str:
@@ -103,6 +107,7 @@ class OrthoLayerRouterService:
                 state=snap.state,
                 config_hash=snap.config_hash,
                 allocations=snap.allocations,
+                bucket_unit=snap.bucket_unit,
             )
         self.active_global_config_hash = state_service.get_global_config_hash()
         return self.active_global_config_hash
@@ -118,6 +123,7 @@ class OrthoLayerRouterService:
             state=broadcast.state,
             config_hash=broadcast.config_hash,
             allocations=broadcast.allocations,
+            bucket_unit=broadcast.bucket_unit,
         )
         self.active_global_config_hash = broadcast.global_config_hash
 
@@ -171,6 +177,7 @@ class OrthoLayerRouterService:
                     winning_rule_id=win_rule,
                     overridden_rule_ids=overridden,
                     override_reason=reason,
+                    bucket_unit=slot.bucket_unit,
                 )
             )
 

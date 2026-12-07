@@ -51,6 +51,7 @@ class BreakerEvaluationRequest:
     bucket_observations: dict[str, dict[str, int]]
     historical_refund_rates: tuple[float, ...]
     alpha: float = 0.001
+    window_seq: int = 1
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "BreakerEvaluationRequest":
@@ -62,11 +63,13 @@ class BreakerEvaluationRequest:
                     "exposed": int(v.get("exposed", 0)),
                     "orders": int(v.get("orders", 0)),
                     "refunds": int(v.get("refunds", 0)),
+                    "clusters": int(v.get("clusters", 0)),
                 }
                 for k, v in raw["bucket_observations"].items()
             },
             historical_refund_rates=tuple(float(x) for x in raw.get("historical_refund_rates", ())),
             alpha=float(raw.get("alpha", 0.001)),
+            window_seq=max(1, int(raw.get("window_seq", 1))),
         )
 
 
@@ -114,6 +117,8 @@ class BreakerDecision:
     post_config_hash: str
     post_state_version: int
     decision_reason: str
+    srm_conclusion: str = "CONCLUSIVE"
+    bucket_unit: str = "patient"
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

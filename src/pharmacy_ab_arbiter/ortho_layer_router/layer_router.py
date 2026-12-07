@@ -104,6 +104,7 @@ def summarize_layer_assignment(
     winning_rule_id: str | None,
     overridden_rule_ids: tuple[str, ...],
     override_reason: str | None,
+    bucket_unit: str = "patient",
 ) -> LayerAssignmentDecision:
     """Construct immutable LayerAssignmentDecision record."""
     return LayerAssignmentDecision(
@@ -118,4 +119,5 @@ def summarize_layer_assignment(
         winning_rule_id=winning_rule_id,
         overridden_rule_ids=overridden_rule_ids,
         override_reason=override_reason,
+        bucket_unit=bucket_unit,
     )

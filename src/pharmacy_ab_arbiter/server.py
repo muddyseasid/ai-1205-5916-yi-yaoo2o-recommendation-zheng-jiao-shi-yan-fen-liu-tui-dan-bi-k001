@@ -17,7 +17,7 @@ from .cli import ArbiterRuntime, build_arbiter_runtime
 from .core import OptimisticLockConflictError
 from .ortho_layer_router import RouterConfigError
 from .refund_spike_breaker import BreakerStateError
-from .rx_exp_state_store import ExperimentStateError
+from .rx_exp_state_store import DeployConflictError, ExperimentStateError
 from .rx_traffic_hasher import TrafficHashError
 
 ROUTE_CATALOG = [
@@ -144,6 +144,16 @@ class RxAbRequestHandler(BaseHTTPRequestHandler):
                     return
         except OptimisticLockConflictError as exc:
             self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
+            return
+        except DeployConflictError as exc:
+            self._send_json(
+                HTTPStatus.CONFLICT,
+                {
+                    "error": str(exc),
+                    "conflict_kind": exc.conflict_kind,
+                    "conflicting_experiment_id": exc.conflicting_experiment_id,
+                },
+            )
             return
         except (
             BudgetConservationError,

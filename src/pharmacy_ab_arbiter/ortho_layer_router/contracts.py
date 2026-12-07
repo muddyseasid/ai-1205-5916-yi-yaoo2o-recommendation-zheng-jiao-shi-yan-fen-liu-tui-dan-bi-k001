@@ -112,6 +112,7 @@ class LayerAssignmentDecision:
     winning_rule_id: str | None
     overridden_rule_ids: tuple[str, ...]
     override_reason: str | None
+    bucket_unit: str = "patient"
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

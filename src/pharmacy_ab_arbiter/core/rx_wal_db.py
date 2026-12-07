@@ -145,7 +145,8 @@ class RxWalDatabase:
                         config_hash TEXT NOT NULL,
                         allocations_json TEXT NOT NULL,
                         guardrail_json TEXT NOT NULL,
-                        updated_at TEXT NOT NULL
+                        updated_at TEXT NOT NULL,
+                        bucket_unit TEXT NOT NULL DEFAULT 'patient'
                     );
 
                     CREATE TABLE IF NOT EXISTS rx_experiment_epochs (
@@ -160,6 +161,7 @@ class RxWalDatabase:
                         operator TEXT NOT NULL,
                         reason TEXT NOT NULL,
                         created_at TEXT NOT NULL,
+                        bucket_unit TEXT NOT NULL DEFAULT 'patient',
                         UNIQUE(experiment_id, version_num)
                     );
 
@@ -192,9 +194,18 @@ class RxWalDatabase:
                         ON rx_experiment_epochs(experiment_id, version_num DESC);
                     """
                 )
+                self._ensure_column(conn, "rx_experiment_head", "bucket_unit", "TEXT NOT NULL DEFAULT 'patient'")
+                self._ensure_column(conn, "rx_experiment_epochs", "bucket_unit", "TEXT NOT NULL DEFAULT 'patient'")
             finally:
                 conn.close()
             self._initialized = True
+
+    @staticmethod
+    def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+        """Idempotently add a column to a pre-existing table (schema migration)."""
+        cols = {str(row["name"]) for row in conn.execute(f"PRAGMA table_info({table});").fetchall()}
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl};")
 
     def health_probe(self) -> dict[str, Any]:
         """Verify WAL mode and report database table counts."""
