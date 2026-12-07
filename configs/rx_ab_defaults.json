@@ -1,0 +1,23 @@
+{
+  "service_name": "pharmacy-ab-arbiter",
+  "total_basis_points": 10000,
+  "hash_algorithm": "sha256",
+  "default_srm_alpha": 0.001,
+  "min_srm_sample_size": 30,
+  "guardrail_defaults": {
+    "baseline_refund_rate": 0.022,
+    "warning_refund_delta": 0.015,
+    "trip_refund_delta": 0.035,
+    "warning_z_score": 2.33,
+    "trip_z_score": 3.09,
+    "consecutive_spike_windows": 2,
+    "trip_probability_threshold": 0.65,
+    "softmax_temperature": 1.0,
+    "cooldown_windows": 3
+  },
+  "sqlite_wal": {
+    "journal_mode": "WAL",
+    "synchronous": "NORMAL",
+    "busy_timeout_ms": 5000
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "case_suite": "dirty-degraded-rx-ab-edge-cases",
+  "empty_bucket_window": {
+    "window_id": "win-dirty-zero-traffic",
+    "experiment_id": "exp_rx_recall_v3",
+    "bucket_observations": {
+      "control_bm25_geo": {"exposed": 0, "orders": 0, "refunds": 0},
+      "treat_symptom_emb_v2": {"exposed": 0, "orders": 0, "refunds": 0},
+      "treat_chronic_repeat_v3": {"exposed": 0, "orders": 0, "refunds": 0}
+    },
+    "historical_refund_rates": [0.022, 0.022, 0.022, 0.022]
+  },
+  "partial_empty_bucket_window": {
+    "window_id": "win-dirty-partial-zero",
+    "experiment_id": "exp_otc_rerank_night",
+    "bucket_observations": {
+      "control_margin_dist": {"exposed": 500, "orders": 120, "refunds": 3},
+      "treat_stockout_aware": {"exposed": 0, "orders": 0, "refunds": 0},
+      "treat_night_courier_boost": {"exposed": 250, "orders": 60, "refunds": 2}
+    },
+    "historical_refund_rates": [0.018, 0.018, 0.018]
+  },
+  "large_offset_constant_series": [
+    1000000000.022,
+    1000000000.022,
+    1000000000.022,
+    1000000000.022
+  ],
+  "extreme_logits_cases": [
+    {
+      "name": "positive_overflow_risk",
+      "logits": [1000.0, 999.5, -1000.0]
+    },
+    {
+      "name": "negative_underflow_risk",
+      "logits": [-1000.0, -1001.0, -1002.0]
+    }
+  ],
+  "batch_parity_requests": [
+    {
+      "request_id": "req-dirty-01",
+      "patient_token": " pat_sh_8841209 ",
+      "pharmacy_id": "phm_sh_pudong_014",
+      "drug_category": "otc_cold",
+      "is_prescription": false,
+      "requires_cold_chain": false,
+      "pharmacy_has_thermal_pack": true,
+      "is_night_order": false,
+      "medical_insurance_pay": false,
+      "city_tier": "tier1"
+    },
+    {
+      "request_id": "req-dirty-02",
+      "patient_token": "pat_bj_3109442",
+      "pharmacy_id": "phm_bj_chaoyang_088",
+      "drug_category": "chronic_cardio_rx",
+      "is_prescription": true,
+      "requires_cold_chain": false,
+      "pharmacy_has_thermal_pack": true,
+      "is_night_order": true,
+      "medical_insurance_pay": true,
+      "city_tier": "strict_rx_pilot"
+    }
+  ],
+  "non_integer_budget_weights": [
+    {"variant_id": "control_alpha", "weight": 0.3333},
+    {"variant_id": "treat_beta", "weight": 0.3333},
+    {"variant_id": "treat_gamma", "weight": 0.3334}
+  ]
+}

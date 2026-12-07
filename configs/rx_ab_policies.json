@@ -1,0 +1,66 @@
+{
+  "policy_set_version": "2026.12.05-rx",
+  "layers": [
+    "L_RX_RECALL",
+    "L_OTC_RERANK",
+    "L_COLD_CHAIN_BADGE"
+  ],
+  "rules": [
+    {
+      "rule_id": "POL-RX-COMPLIANCE-GATE",
+      "priority_rank": 10,
+      "specificity_score": 90,
+      "layer_id": "L_RX_RECALL",
+      "match_conditions": {
+        "is_prescription": true,
+        "city_tier": "strict_rx_pilot"
+      },
+      "action": "FORCE_VARIANT",
+      "target_variant": "control_bm25_geo",
+      "exclusion_group": "RX_COMPLIANCE",
+      "reason": "strict_rx_pilot_holdout_compliance"
+    },
+    {
+      "rule_id": "POL-COLDCHAIN-THERMAL-GUARD",
+      "priority_rank": 20,
+      "specificity_score": 85,
+      "layer_id": "L_COLD_CHAIN_BADGE",
+      "match_conditions": {
+        "requires_cold_chain": true,
+        "pharmacy_has_thermal_pack": false
+      },
+      "action": "FORCE_VARIANT",
+      "target_variant": "control_standard_eta",
+      "exclusion_group": "COLD_CHAIN_SAFETY",
+      "reason": "missing_thermal_pack_fallback_control"
+    },
+    {
+      "rule_id": "POL-NIGHT-COURIER-BOOST-ELIGIBLE",
+      "priority_rank": 40,
+      "specificity_score": 60,
+      "layer_id": "L_OTC_RERANK",
+      "match_conditions": {
+        "is_night_order": true,
+        "is_prescription": false
+      },
+      "action": "ALLOW_EXPERIMENT",
+      "target_variant": null,
+      "exclusion_group": "OTC_NIGHT_MODE",
+      "reason": "eligible_for_night_courier_rerank"
+    },
+    {
+      "rule_id": "POL-CHRONIC-INSURANCE-HOLD",
+      "priority_rank": 15,
+      "specificity_score": 95,
+      "layer_id": "L_OTC_RERANK",
+      "match_conditions": {
+        "medical_insurance_pay": true,
+        "is_night_order": true
+      },
+      "action": "SUPPRESS_LAYER",
+      "target_variant": "control_margin_dist",
+      "exclusion_group": "OTC_NIGHT_MODE",
+      "reason": "medical_insurance_settlement_pinned_to_control"
+    }
+  ]
+}

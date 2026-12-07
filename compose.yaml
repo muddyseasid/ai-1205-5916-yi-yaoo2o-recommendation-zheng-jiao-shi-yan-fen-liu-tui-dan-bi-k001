@@ -1,0 +1,23 @@
+services:
+  pharmacy-ab-arbiter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pharmacy-ab-arbiter:latest
+    ports:
+      - "${PORT:-18716}:8000"
+    environment:
+      PYTHONPATH: /app/src
+      RX_AB_DB_PATH: /app/var/pharmacy_ab.db
+      RX_AB_CONFIG_DIR: /app/configs
+    volumes:
+      - rx_ab_var:/app/var
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  rx_ab_var:

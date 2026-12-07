@@ -1,0 +1,64 @@
+{
+  "catalog_id": "rx-o2o-2026w49",
+  "experiments": [
+    {
+      "experiment_id": "exp_rx_recall_v3",
+      "layer_id": "L_RX_RECALL",
+      "layer_salt": "salt_rx_recall_2026_q4_a9f",
+      "baseline_variant": "control_bm25_geo",
+      "variants": [
+        {"variant_id": "control_bm25_geo", "weight": 0.40},
+        {"variant_id": "treat_symptom_emb_v2", "weight": 0.30},
+        {"variant_id": "treat_chronic_repeat_v3", "weight": 0.30}
+      ],
+      "guardrail": {
+        "baseline_refund_rate": 0.022,
+        "warning_refund_delta": 0.015,
+        "trip_refund_delta": 0.035,
+        "warning_z_score": 2.33,
+        "trip_z_score": 3.09,
+        "consecutive_spike_windows": 2,
+        "trip_probability_threshold": 0.65
+      }
+    },
+    {
+      "experiment_id": "exp_otc_rerank_night",
+      "layer_id": "L_OTC_RERANK",
+      "layer_salt": "salt_otc_rerank_2026_q4_c31",
+      "baseline_variant": "control_margin_dist",
+      "variants": [
+        {"variant_id": "control_margin_dist", "weight": 0.50},
+        {"variant_id": "treat_stockout_aware", "weight": 0.25},
+        {"variant_id": "treat_night_courier_boost", "weight": 0.25}
+      ],
+      "guardrail": {
+        "baseline_refund_rate": 0.018,
+        "warning_refund_delta": 0.012,
+        "trip_refund_delta": 0.030,
+        "warning_z_score": 2.33,
+        "trip_z_score": 3.09,
+        "consecutive_spike_windows": 2,
+        "trip_probability_threshold": 0.65
+      }
+    },
+    {
+      "experiment_id": "exp_cold_chain_badge",
+      "layer_id": "L_COLD_CHAIN_BADGE",
+      "layer_salt": "salt_cold_chain_2026_q4_e7b",
+      "baseline_variant": "control_standard_eta",
+      "variants": [
+        {"variant_id": "control_standard_eta", "weight": 0.60},
+        {"variant_id": "treat_insulated_pack_tag", "weight": 0.40}
+      ],
+      "guardrail": {
+        "baseline_refund_rate": 0.025,
+        "warning_refund_delta": 0.015,
+        "trip_refund_delta": 0.032,
+        "warning_z_score": 2.33,
+        "trip_z_score": 3.09,
+        "consecutive_spike_windows": 2,
+        "trip_probability_threshold": 0.65
+      }
+    }
+  ]
+}

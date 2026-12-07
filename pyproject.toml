@@ -1,0 +1,13 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pharmacy-ab-arbiter"
+version = "0.1.0"
+description = "Pharmacy O2O recommendation orthogonal AB traffic splitter and refund-spike circuit breaker"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+pharmacy-ab-arbiter = "pharmacy_ab_arbiter.cli:main"

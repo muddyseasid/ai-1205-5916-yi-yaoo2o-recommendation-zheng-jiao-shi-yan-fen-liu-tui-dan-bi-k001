@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.pyo
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.pytest_cache/
+.mypy_cache/
+.git/
+.DS_Store
+var/
+logs/
+dist/
+build/
